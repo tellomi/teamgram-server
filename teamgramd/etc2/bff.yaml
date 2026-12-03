@@ -11,8 +11,9 @@ Log:
   Path: /app/logs/bff
   KeepDays: 7
   Rotation: daily
-  # info keeps error lines. debug logs every RPC, and this process is the
-  # largest resident in the 3.5GiB cgroup.
+  # info keeps error lines. debug logs every RPC. A host bind-mount of
+  # this file can hide this line. runall-docker.sh still sets
+  # TELLOMI_LOG_LEVEL=info for bff, and configload applies that.
   Level: info
 #监控
 Prometheus:

@@ -8,14 +8,16 @@ Tellomi changes on top of teamgram. Keep these small and listed here.
 
 Each child gets `GOMEMLIMIT` and `GODEBUG=madvdontneed=1`. The limits sum to 3232 MiB, under the 3584 MiB cgroup, so the Go garbage collector sees a cap the kernel was already enforcing. The container memory limit is unchanged. libvips in `dfs` is not part of `GOMEMLIMIT`.
 
-`sync` and `bff` file logs in `teamgramd/etc2` are `info`. `debug` asked the logger to stringify every update and every RPC. There is no unbounded map in the sync process. Its RSS climb matches the hottest allocator in a cgroup the runtime did not know about: at 50 minutes sync had grown about 630MB while bff had fallen from its startup peak. The OOM killer picked bff because it was still the largest process.
+`sync` and `bff` file logs in `teamgramd/etc2` are `info`. Production bind-mounts `/app/etc2`, so that line in the image does not reach the process. The supervisor exports `TELLOMI_LOG_LEVEL=info` for those two children, and `pkg/configload.MustLoad` applies it after the yaml is read. A value already set on the container is kept. Other children are unchanged and stay at the level in their yaml. `debug` stringifies every update and every RPC. There is no unbounded map in the sync process. Its RSS climb matches the hottest allocator in a cgroup the runtime did not know about: at 50 minutes sync had grown about 630MB while bff had fallen from its startup peak. The OOM killer picked bff because it was still the largest process.
+
+`gnetway`'s soft target is 256MiB. A sample later the same day had heap_inuse about 88MiB and RSS about 215MiB, still rising, so 128MiB was under the process. The twelve targets now sum to 3360MiB.
 
 Link-preview JPEGs kept in `bff` and `msg` (`webPhotos`) now stop at 128 entries or 32MiB. The bytes remain in object storage.
 
 | Piece | File |
 | --- | --- |
 | restart and per-process limit | `teamgramd/bin/runall-docker.sh` |
-| log level | `teamgramd/etc2/sync.yaml`, `teamgramd/etc2/bff.yaml` |
+| log level | `teamgramd/etc2/sync.yaml`, `teamgramd/etc2/bff.yaml`, `pkg/configload/load.go` |
 | preview cache cap | `app/service/biz/chatbox/web_photo_cache.go` |
 
 ## Business profile and automatic replies (ISSUE-S-BIZ-PERSIST-001, ISSUE-S-BIZ-AUTOREPLY-001)

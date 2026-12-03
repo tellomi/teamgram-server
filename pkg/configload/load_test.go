@@ -51,6 +51,42 @@ func TestHardcodedEndpointStays(t *testing.T) {
 	}
 }
 
+func TestLogLevelEnvReplacesFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "svc.yaml")
+	body := []byte("Name: svc\nLog:\n  Level: debug\n  Mode: console\n")
+	if err := os.WriteFile(path, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("unset keeps the file", func(t *testing.T) {
+		t.Setenv("TELLOMI_LOG_LEVEL", "")
+		var c service.ServiceConf
+		MustLoad(path, &c)
+		if c.Log.Level != "debug" {
+			t.Fatalf("level %q", c.Log.Level)
+		}
+	})
+
+	t.Run("info replaces debug", func(t *testing.T) {
+		t.Setenv("TELLOMI_LOG_LEVEL", "info")
+		var c service.ServiceConf
+		MustLoad(path, &c)
+		if c.Log.Level != "info" {
+			t.Fatalf("level %q", c.Log.Level)
+		}
+	})
+
+	t.Run("unknown value keeps the file", func(t *testing.T) {
+		t.Setenv("TELLOMI_LOG_LEVEL", "verbose")
+		var c service.ServiceConf
+		MustLoad(path, &c)
+		if c.Log.Level != "debug" {
+			t.Fatalf("level %q", c.Log.Level)
+		}
+	})
+}
+
 func TestEtc2PlaceholderIsWhatTheLoaderExpands(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "teamgramd", "etc2", "bff.yaml"))
 	if err != nil {

@@ -40,6 +40,11 @@ sync_bytes="$(mem_limit_bytes sync)"
 [[ "$bff_bytes" -gt "$sync_bytes" ]] || fail "bff limit is not above sync"
 [[ "$bff_bytes" -lt $((1400 * 1024 * 1024)) ]] || fail "bff limit is above the size that was OOM-killed"
 [[ "$sync_bytes" -gt $((700 * 1024 * 1024)) ]] || fail "sync limit is under the 50-minute RSS"
+gw_bytes="$(mem_limit_bytes gnetway)"
+[[ "$gw_bytes" -ge $((256 * 1024 * 1024)) ]] || fail "gnetway limit is under the measured RSS"
+[[ "$(child_log_level bff)" == info ]] || fail "bff log level"
+[[ "$(child_log_level sync)" == info ]] || fail "sync log level"
+[[ -z "$(child_log_level gnetway)" ]] || fail "gnetway should keep its yaml log level"
 
 grep -q './dfs -f=../etc2/dfs.yaml' "$script" || fail "dfs command line changed"
 grep -q './bff -f=../etc2/bff.yaml' "$script" || fail "bff command line changed"
@@ -50,7 +55,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 cat >"$tmp/show.sh" <<'EOF'
 #!/bin/sh
-printf '%s\n' "$GOMEMLIMIT" "$GODEBUG" >"$1"
+printf '%s\n' "$GOMEMLIMIT" "$GODEBUG" "${TELLOMI_LOG_LEVEL-}" >"$1"
 sleep 30
 EOF
 cat >"$tmp/crash.sh" <<'EOF'
@@ -82,6 +87,7 @@ run_spec() {
     set -u
     unset GODEBUG
     unset GOMEMLIMIT
+    unset TELLOMI_LOG_LEVEL
     source "$1"
     order=()
     register "$2" 0 "$3" "$4"
@@ -124,13 +130,15 @@ stop_sup() {
 
 run_spec bff "$tmp/show.sh" "$tmp/show.out"
 sup=$spec_pid
-if ! wait_lines "$tmp/show.out" 2 25; then
+if ! wait_lines "$tmp/show.out" 3 25; then
   stop_sup "$sup" || true
   fail "child did not print its memory environment"
 fi
 got_limit="$(sed -n '1p' "$tmp/show.out")"
 got_debug="$(sed -n '2p' "$tmp/show.out")"
+got_level="$(sed -n '3p' "$tmp/show.out")"
 [[ "$got_limit" == "$bff_bytes" ]] || fail "bff GOMEMLIMIT ${got_limit} != ${bff_bytes}"
+[[ "$got_level" == info ]] || fail "bff TELLOMI_LOG_LEVEL ${got_level}"
 case ",${got_debug}," in
   *,madvdontneed=1,*) ;;
   *) fail "GODEBUG ${got_debug} does not set madvdontneed=1" ;;

@@ -37,8 +37,10 @@ stopping=0
 # Budget (MiB), measured against the process RSS after the 2026-12-03 restart
 # (bff settled near 949, sync near 690 and still climbing, the rest far smaller):
 #   bff 1152, sync 896, session 192, dfs 192, authsession 160,
-#   gnetway 128, msg 128, biz 96, media 96, idgen 64, status 64, linkpreview 64.
-# Sum 3232 MiB, about 350 MiB under the 3584 MiB cgroup.
+#   gnetway 256, msg 128, biz 96, media 96, idgen 64, status 64, linkpreview 64.
+# Sum 3360 MiB, about 224 MiB under the 3584 MiB cgroup.
+# gnetway is 256 because a later sample the same day showed heap_inuse about
+# 88MiB and RSS about 215MiB, still rising. 128 sat under that RSS.
 mem_limit_bytes() {
   local mib=0
   case "$1" in
@@ -47,7 +49,7 @@ mem_limit_bytes() {
     session) mib=192 ;;
     dfs) mib=192 ;;
     authsession) mib=160 ;;
-    gnetway) mib=128 ;;
+    gnetway) mib=256 ;;
     msg) mib=128 ;;
     biz) mib=96 ;;
     media) mib=96 ;;
@@ -63,6 +65,23 @@ ensure_godebug() {
     *)
       GODEBUG="${GODEBUG:+$GODEBUG,}madvdontneed=1"
       export GODEBUG
+      ;;
+  esac
+}
+
+# operator_log_level is copied from TELLOMI_LOG_LEVEL when the supervisor
+# starts. Empty means sync and bff log at info even if the mounted yaml
+# still says debug. Any other child keeps the level in its yaml.
+operator_log_level=""
+
+child_log_level() {
+  case "$1" in
+    sync|bff)
+      if [[ -n "$operator_log_level" ]]; then
+        printf '%s\n' "$operator_log_level"
+      else
+        printf '%s\n' info
+      fi
       ;;
   esac
 }
@@ -107,6 +126,13 @@ launch() {
   fi
   ensure_godebug
   export GOMEMLIMIT="$bytes"
+  local lvl
+  lvl="$(child_log_level "$name")"
+  if [[ -n "$lvl" ]]; then
+    export TELLOMI_LOG_LEVEL="$lvl"
+  else
+    unset TELLOMI_LOG_LEVEL
+  fi
   echo "run ${name} ..."
   "$@" &
   local pid=$!
@@ -277,6 +303,10 @@ shutdown_children() {
 }
 
 run_supervisor() {
+  operator_log_level=""
+  if [[ -n "${TELLOMI_LOG_LEVEL:-}" ]]; then
+    operator_log_level="$TELLOMI_LOG_LEVEL"
+  fi
   trap shutdown_children TERM INT
   local name
   for name in "${order[@]}"; do

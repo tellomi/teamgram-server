@@ -10,8 +10,9 @@ Log:
   Path: /app/logs/sync
   KeepDays: 7
   Rotation: daily
-  # info keeps error lines. debug stringifies every update into the heap,
-  # and this process is the one whose RSS climbed after the 2026-12-03 restart.
+  # info keeps error lines. debug stringifies every update into the heap.
+  # A host bind-mount of this file can hide this line. runall-docker.sh still
+  # sets TELLOMI_LOG_LEVEL=info for sync, and configload applies that.
   Level: info
 # #监控
 # Prometheus:
