@@ -731,8 +731,6 @@ type storedPhoto struct {
 	missing bool
 }
 
-var webPhotos sync.Map
-
 // readWebObject loads one persisted link-preview object. Tests replace it.
 // Production reads object storage.
 var readWebObject = readWebPhotoObject
@@ -775,11 +773,10 @@ func WebPhotoForDownload(id, accessHash int64) (body []byte, mime string, ok boo
 }
 
 func webPhotoMem(id int64) (body []byte, mime string, ok, known bool) {
-	v, found := webPhotos.Load(id)
+	p, found := webPhotos.load(id)
 	if !found {
 		return nil, "", false, false
 	}
-	p := v.(storedPhoto)
 	if p.missing || len(p.body) == 0 {
 		return nil, "", false, true
 	}
@@ -793,11 +790,11 @@ func loadPersistedWebPhoto(id int64) ([]byte, string, bool) {
 		// A definitive miss stays missing. A timeout or a client that is
 		// still starting can succeed on a later download, so it is not cached.
 		if err == nil || errors.Is(err, objectstore.ErrNotFound) {
-			webPhotos.Store(id, storedPhoto{missing: true})
+			webPhotos.store(id, storedPhoto{missing: true})
 		}
 		return nil, "", false
 	}
-	webPhotos.Store(id, storedPhoto{body: raw, mime: "image/jpeg", path: path})
+	webPhotos.store(id, storedPhoto{body: raw, mime: "image/jpeg", path: path})
 	return raw, "image/jpeg", true
 }
 
@@ -841,7 +838,7 @@ func storeWebPhoto(raw []byte, mime string) *mtproto.Photo {
 	body := jpg.Bytes()
 	id := webPhotoID(body)
 	path := persistWebPhoto(id, body)
-	webPhotos.Store(id, storedPhoto{body: body, mime: "image/jpeg", path: path})
+	webPhotos.store(id, storedPhoto{body: body, mime: "image/jpeg", path: path})
 	b := img.Bounds()
 	_ = format
 	_ = mime

@@ -10,7 +10,9 @@ Log:
   Path: /app/logs/sync
   KeepDays: 7
   Rotation: daily
-  Level: debug
+  # info keeps error lines. debug stringifies every update into the heap,
+  # and this process is the one whose RSS climbed after the 2026-12-03 restart.
+  Level: info
 # #监控
 # Prometheus:
 #   Host: 0.0.0.0

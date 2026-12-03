@@ -11,7 +11,9 @@ Log:
   Path: /app/logs/bff
   KeepDays: 7
   Rotation: daily
-  Level: debug
+  # info keeps error lines. debug logs every RPC, and this process is the
+  # largest resident in the 3.5GiB cgroup.
+  Level: info
 #监控
 Prometheus:
   Host: 0.0.0.0

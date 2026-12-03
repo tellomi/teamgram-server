@@ -2,6 +2,22 @@
 
 Tellomi changes on top of teamgram. Keep these small and listed here.
 
+## Container supervisor restarts a dead child (2026-12-03 memcg OOM)
+
+`teamgramd/bin/runall-docker.sh` is PID 1. It used to start each binary once and `wait` for all of them. The kernel OOM-killed `bff` inside the 3.5GiB cgroup; bash stayed up, so `gnetway` kept port 10443 open and clients sat on a cached chat list. The same script now starts a child again after it exits, with a backoff that caps at 30s and resets after the child has stayed up for a minute. SIGTERM still stops everyone and does not start them again. `runall2.sh` is unchanged.
+
+Each child gets `GOMEMLIMIT` and `GODEBUG=madvdontneed=1`. The limits sum to 3232 MiB, under the 3584 MiB cgroup, so the Go garbage collector sees a cap the kernel was already enforcing. The container memory limit is unchanged. libvips in `dfs` is not part of `GOMEMLIMIT`.
+
+`sync` and `bff` file logs in `teamgramd/etc2` are `info`. `debug` asked the logger to stringify every update and every RPC. There is no unbounded map in the sync process. Its RSS climb matches the hottest allocator in a cgroup the runtime did not know about: at 50 minutes sync had grown about 630MB while bff had fallen from its startup peak. The OOM killer picked bff because it was still the largest process.
+
+Link-preview JPEGs kept in `bff` and `msg` (`webPhotos`) now stop at 128 entries or 32MiB. The bytes remain in object storage.
+
+| Piece | File |
+| --- | --- |
+| restart and per-process limit | `teamgramd/bin/runall-docker.sh` |
+| log level | `teamgramd/etc2/sync.yaml`, `teamgramd/etc2/bff.yaml` |
+| preview cache cap | `app/service/biz/chatbox/web_photo_cache.go` |
+
 ## Business profile and automatic replies (ISSUE-S-BIZ-PERSIST-001, ISSUE-S-BIZ-AUTOREPLY-001)
 
 Business hours, location, intro, greeting, away message, and chat links used to live only in the BFF process. `bizprofile.UseDSN` in the BFF startup writes them to `business_profile` when MySQL is configured. `users.getFullUser` still reads the same book.

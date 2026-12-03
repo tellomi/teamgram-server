@@ -51,6 +51,7 @@ teamgramd/bin/*
 !teamgramd/bin/killall.sh
 !teamgramd/bin/runall2.sh
 !teamgramd/bin/runall-docker.sh
+!teamgramd/bin/runall-docker_test.sh
 !teamgramd/bin/server_pkcs1.key
 
 teamgramd/logs/*
