@@ -10,7 +10,10 @@ Log:
   Path: /app/logs/sync
   KeepDays: 7
   Rotation: daily
-  Level: debug
+  # info keeps error lines. debug stringifies every update into the heap.
+  # A host bind-mount of this file can hide this line. runall-docker.sh still
+  # sets TELLOMI_LOG_LEVEL=info for sync, and configload applies that.
+  Level: info
 # #监控
 # Prometheus:
 #   Host: 0.0.0.0

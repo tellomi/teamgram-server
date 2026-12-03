@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/jpeg"
 	"io"
 	"net"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/teamgram/proto/mtproto"
+	"github.com/teamgram/teamgram-server/app/service/dfs/objectstore"
 	"github.com/zeromicro/go-zero/core/stores/redis"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"google.golang.org/protobuf/types/known/wrapperspb"
@@ -568,5 +570,124 @@ func TestFetchRemoteHonorsDeadlineOnHangingResolver(t *testing.T) {
 			got = page.GetPredicateName()
 		}
 		t.Fatalf("got %s, want webPageEmpty", got)
+	}
+}
+
+func withWebPhotoLimits(t *testing.T, entries, maxBytes int) {
+	t.Helper()
+	prevE, prevB := webPhotoMaxEntries, webPhotoMaxBytes
+	webPhotoMaxEntries = entries
+	webPhotoMaxBytes = maxBytes
+	resetWebPhotoCache()
+	prevWrite, prevClaim := writeWebObject, claimWebBlob
+	writeWebObject = func(string, []byte) error { return nil }
+	claimWebBlob = func(_ string, _ int64, proposed string) (string, bool) { return proposed, false }
+	t.Cleanup(func() {
+		webPhotoMaxEntries = prevE
+		webPhotoMaxBytes = prevB
+		writeWebObject = prevWrite
+		claimWebBlob = prevClaim
+		resetWebPhotoCache()
+	})
+}
+
+func solidJPEG(t *testing.T, c color.RGBA) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for y := 0; y < 8; y++ {
+		for x := 0; x < 8; x++ {
+			img.SetRGBA(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestWebPhotoCacheDropsOldest(t *testing.T) {
+	withWebPhotoLimits(t, 2, 32<<20)
+	a := storeWebPhoto(solidJPEG(t, color.RGBA{R: 255, A: 255}), "image/jpeg")
+	b := storeWebPhoto(solidJPEG(t, color.RGBA{G: 255, A: 255}), "image/jpeg")
+	if a == nil || b == nil || a.GetId() == b.GetId() {
+		t.Fatalf("photos a %#v b %#v", a, b)
+	}
+	c := storeWebPhoto(solidJPEG(t, color.RGBA{B: 255, A: 255}), "image/jpeg")
+	if c == nil || c.GetId() == a.GetId() || c.GetId() == b.GetId() {
+		t.Fatalf("third photo %#v", c)
+	}
+	if _, _, ok := WebPhoto(a.GetId()); ok {
+		t.Fatal("oldest photo stayed after the entry cap")
+	}
+	if _, _, ok := WebPhoto(b.GetId()); !ok {
+		t.Fatal("second photo was dropped")
+	}
+	if _, _, ok := WebPhoto(c.GetId()); !ok {
+		t.Fatal("newest photo was dropped")
+	}
+}
+
+func TestWebPhotoCacheKeepsRecentlyRead(t *testing.T) {
+	withWebPhotoLimits(t, 2, 32<<20)
+	a := storeWebPhoto(solidJPEG(t, color.RGBA{R: 10, A: 255}), "image/jpeg")
+	b := storeWebPhoto(solidJPEG(t, color.RGBA{R: 20, A: 255}), "image/jpeg")
+	if _, _, ok := WebPhoto(a.GetId()); !ok {
+		t.Fatal("read did not find the first photo")
+	}
+	c := storeWebPhoto(solidJPEG(t, color.RGBA{R: 30, A: 255}), "image/jpeg")
+	if _, _, ok := WebPhoto(a.GetId()); !ok {
+		t.Fatal("recently read photo was evicted")
+	}
+	if _, _, ok := WebPhoto(b.GetId()); ok {
+		t.Fatal("unread photo stayed in a full cache")
+	}
+	if _, _, ok := WebPhoto(c.GetId()); !ok {
+		t.Fatal("new photo was not stored")
+	}
+}
+
+func TestWebPhotoCacheDropsToByteCap(t *testing.T) {
+	withWebPhotoLimits(t, 10, 1)
+	a := storeWebPhoto(solidJPEG(t, color.RGBA{R: 1, A: 255}), "image/jpeg")
+	if a == nil {
+		t.Fatal("store failed")
+	}
+	body, _, ok := WebPhoto(a.GetId())
+	if !ok || len(body) == 0 {
+		t.Fatal("a single photo over the byte cap was dropped")
+	}
+	b := storeWebPhoto(solidJPEG(t, color.RGBA{R: 2, A: 255}), "image/jpeg")
+	if b == nil {
+		t.Fatal("second store failed")
+	}
+	if _, _, ok := WebPhoto(a.GetId()); ok {
+		t.Fatal("older photo stayed after the byte cap")
+	}
+	if _, _, ok := WebPhoto(b.GetId()); !ok {
+		t.Fatal("newest photo was dropped to meet the byte cap")
+	}
+}
+
+func TestWebPhotoMissMarkersAreCapped(t *testing.T) {
+	withWebPhotoLimits(t, 1, 32<<20)
+	var n atomic.Int32
+	SetWebPhotoReaderForTest(func(string) ([]byte, error) {
+		n.Add(1)
+		return nil, objectstore.ErrNotFound
+	})
+	t.Cleanup(func() { SetWebPhotoReaderForTest(nil) })
+
+	if _, _, ok := WebPhotoForDownload(11, 11); ok {
+		t.Fatal("missing object was returned")
+	}
+	if _, _, ok := WebPhotoForDownload(11, 11); ok || n.Load() != 1 {
+		t.Fatalf("cached miss was fetched again, n=%d", n.Load())
+	}
+	if _, _, ok := WebPhotoForDownload(22, 22); ok {
+		t.Fatal("second miss was returned")
+	}
+	if _, _, ok := WebPhotoForDownload(11, 11); ok || n.Load() != 3 {
+		t.Fatalf("evicted miss was not fetched again, n=%d ok=%v", n.Load(), ok)
 	}
 }

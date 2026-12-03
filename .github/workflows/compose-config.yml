@@ -34,7 +34,8 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq shellcheck age
           fi
-          shellcheck -x deploy-pull.sh scripts/check-compose-limits.sh scripts/ops/*.sh
+          shellcheck -x deploy-pull.sh scripts/check-compose-limits.sh scripts/ops/*.sh \
+            teamgramd/bin/runall-docker.sh teamgramd/bin/runall-docker_test.sh
           bash scripts/ops/tellomi-image-cleanup.sh --self-test
           bash scripts/ops/tellomi-db-backup.sh --self-test
           bash scripts/ops/tellomi-backup-verify.sh --self-test

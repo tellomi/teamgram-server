@@ -11,7 +11,10 @@ Log:
   Path: /app/logs/bff
   KeepDays: 7
   Rotation: daily
-  Level: debug
+  # info keeps error lines. debug logs every RPC. A host bind-mount of
+  # this file can hide this line. runall-docker.sh still sets
+  # TELLOMI_LOG_LEVEL=info for bff, and configload applies that.
+  Level: info
 #监控
 Prometheus:
   Host: 0.0.0.0
